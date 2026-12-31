@@ -1,0 +1,39 @@
+QUIETMOUNT 0.3 — MAC TEST CHECKLIST
+
+Build
+[ ] Double-click Build.command: offline share listing tests pass, bundle
+    compiles, architecture is arm64, and signature verification passes.
+[ ] Replace the previous app and confirm its existing shares are present.
+[ ] Verify the official icon and native menu bar icon.
+
+Browse
+[ ] Add Network Share > Browse Network Shares; with the server field blank,
+    previously mounted SMB volumes are listed as Mounted.
+[ ] Click Discover Servers; select a Bonjour server and see its disk shares.
+[ ] Try a server entered manually; click List Shares.
+[ ] Confirm names containing spaces (e.g., Time Machine Backups) are intact.
+[ ] Confirm printers/IPC pipes do not appear as mountable folders.
+[ ] Mount a shared folder with Finder; verify its status updates in the
+    browser when accessed using the same hostname.
+[ ] Choose a folder and Use Share; confirm the server/share fields and
+    blank display name are populated. Existing custom names are preserved.
+[ ] Use Server Only; confirm manual folder entry is still possible.
+[ ] Browse a wrong/unreachable hostname and Stop Listing or wait 15 s;
+    the UI should remain responsive and permit another attempt.
+[ ] Close the browser during listing. Reopen it: no prior username/results
+    should persist. Check Activity Monitor for lingering smbutil processes.
+[ ] On an authenticated SMB server, try the default account; then try a
+    temporary SMB username and use Finder to sign in/save in Keychain.
+
+Regression
+[ ] Save a share whose credentials are saved in Keychain, eject it then
+    Connect Now; confirm it mounts without a QuietMount password dialog.
+[ ] Check edit/remove, multiple shares, retry counts and configured delays,
+    pause/resume, disconnect, Finder opening and launch at login.
+[ ] Leave the browser closed and confirm QuietMount's CPU and memory usage
+    is comparable to 0.2. Discovery and listing should be inactive until
+    requested, and failed retries should stop at the configured cap.
+
+The parser fixtures in Tests/ShareListingTests.m are run automatically by
+Build.command on the Mac. They do not contact a server. This checklist is
+not a claim that the Mac tests have already run.

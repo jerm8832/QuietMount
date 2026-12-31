@@ -1,0 +1,142 @@
+QUIETMOUNT 0.3
+Your network drives. Connected quietly.
+
+QuietMount is a lightweight, native AppKit menu bar utility for managing
+SMB network shares. This release targets macOS 13 and newer.
+Version 0.3 builds on 0.2's connection engine, retry options,
+mounted-drive picker and Bonjour discovery. It adds a network share
+browser with on-demand remote share enumeration and the new official
+interlocking-folders application icon.
+
+WHAT'S NEW
+- Browse Network Shares in the Add/Edit Network Share dialog.
+- Discover local SMB servers via Bonjour or enter a hostname/IPv4 address.
+- List available disk shares using macOS /usr/bin/smbutil view -N.
+- See mounted shares first, including local mounts even when listing fails.
+- Select a folder to fill in the server and share name automatically.
+  The folder also becomes the display name if that field was blank.
+- Optional browser-only SMB username for servers requiring a specific account.
+- Network listing is cancellable and limited to 15 seconds. No passwords are
+  requested or stored; browsing does not mount or eject shares.
+- Offline parser and address validation tests run as part of the build.
+
+QUICK START (APPLE SILICON)
+1. Unzip this package and open the QuietMount-0.3 folder.
+2. Double-click Build.command. If macOS blocks the script, open Terminal,
+   type "bash " (with a trailing space), drag Build.command into Terminal,
+   and press Return. Apple's Command Line Tools are required; no Homebrew.
+3. Quit the older QuietMount app before replacing it. When the build
+   finishes, copy the new QuietMount.app into Applications and choose
+   Replace. Its bundle identifier is unchanged, so the existing preferences
+   are retained. If using Launch at Login, confirm it remains enabled.
+4. Quit any other utility independently mounting the same shares while
+   testing. Open QuietMount. Look for the server-and-moon menu bar icon.
+   If macOS requests Local Network access, allow it in System Settings.
+5. Click the icon > Add Network Share. Use Browse Network Shares:
+   a. Enter the server hostname/IP or click Discover Servers and choose a
+      Bonjour SMB server. Discovery is limited to 8 seconds. Selecting a
+      discovered server starts an on-demand listing.
+   b. For a manual address, click List Shares. Leave the optional SMB
+      username blank initially. If necessary, enter the username for your
+      SMB session (or DOMAIN;username), then retry List Shares. Do not
+      enter a password in this field.
+   c. If the server requires authentication, click Sign In with Finder,
+      connect with the correct account, and save its credentials in
+      Keychain when offered. Return to the browser and click List Shares.
+   d. Select a shared folder and click Use Share. The outer connection
+      form is filled automatically. If the server cannot list shares, use
+      Use Server Only and enter the folder name manually instead.
+   e. Set the preferred startup delay, retry interval and maximum attempts.
+      Review the details and click Save.
+   You can also choose Mounted Drives to populate settings for an SMB
+   volume already mounted in Finder, or enter both fields manually.
+6. To test a fresh silent connection, eject the share first. Ensure your
+   credentials are saved for the same SMB address in Finder/Keychain.
+   Use the saved share's submenu > Sign In Using Finder if necessary.
+7. Select Connect Now to start a fresh attempt without a startup delay.
+   If the server is unavailable the share stops after its configured retry
+   limit. Connect Now, Resume, or relaunch to initiate a fresh cycle.
+
+EXISTING FEATURES
+- Native macOS menu bar with a template icon (active/offline/paused).
+- Official QuietMount application icon: interlocking ivory and coral
+  folders on a dark plum background. The menu bar icon is unchanged.
+- Multiple SMB shares, including Windows, Mac, Samba and common NAS devices.
+- Per-share automatic connection, startup delay, retry interval and cap.
+- Silent background mounts through NetFS's no-UI option; Finder provides
+  explicit interactive authentication. macOS manages Keychain credentials.
+- Mounted status, Connect Now, Open in Finder, Disconnect, per-share pause,
+  Connect All, global pause and Launch at Login.
+- Configuration saved in user preferences, without usernames or passwords.
+- Local mount notifications rather than a repeating mount polling timer.
+  A share ejected outside QuietMount can reconnect if automatic connection
+  is enabled. Use Disconnect or Pause This Share to stay disconnected.
+- A failed retry cycle does not restart on unrelated network events.
+- No telemetry, browser engine, packages or external dependencies.
+
+BROWSER BEHAVIOR AND LIMITATIONS
+- Discovery is Bonjour-only: servers not advertising SMB can still be
+  entered manually. The app does not scan an IP range or probe the network
+  continuously. A browser with a blank host shows local mounted SMB shares.
+- smbutil view -N lists shares available to the current SMB account/session.
+  The -N flag disables password prompts; it cannot guarantee authentication
+  or a complete share list. A server may block listing even if a known
+  share can be mounted. Finder and manual entry remain available.
+- The optional username is used only in the temporary smbutil command.
+  It is not saved or included in connection settings. The saved connection
+  remains a credential-free smb://server/share URL for macOS/Keychain.
+  If browsing with a different username, sign into the intended account
+  using Finder before testing automatic connections.
+- Only Disk rows are offered, not Printer or Pipe resources. The parser
+  recognizes the English macOS smbutil table including names containing
+  spaces. Hidden Disk shares may appear if the server lists them.
+- Mounted status uses the cached macOS mount table, not a network probe.
+  Hostnames (ignoring case and trailing dots) and share names must match.
+  The same server reached through a different hostname or IP can appear
+  not mounted. Prefer the same address Finder uses. An offline or stale
+  mount may remain listed until macOS recovers or ejects it.
+- The browser lists root SMB shares, not subfolders. QuietMount supports
+  standard SMB port 445, hostname/IPv4 and root shares; no IPv6, custom
+  ports, WebDAV, NFS, continuous discovery or automatic updates.
+- Browser output is held in an unlinked temporary file with bounded
+  readback, not logged or saved. Listing is asynchronous and a stop/timeout
+  terminates the subprocess. No listing timer or discovery is active when
+  the browser is closed. Login and retry behavior are unchanged.
+- Actual CPU and memory use have not been measured. There is no continuous
+  browser polling or background discovery, and no network scan at login.
+
+CONNECTION NOTES
+- Pause cancels scheduled/queued attempts. An in-progress macOS mount may
+  finish, and mounted volumes are never forcibly unmounted.
+- Disconnect uses macOS's normal eject function; close files if necessary.
+- Launch at Login uses Apple's ServiceManagement on macOS 13 or later.
+  Local signing may require approval in System Settings > General >
+  Login Items & Extensions.
+- Automatic retry exhaustion, connection failure, and network unavailability
+  are recorded in the menu, not modal error dialogs. OS privacy/Keychain
+  prompts remain controlled by macOS.
+- Status means macOS lists the share as mounted or NetFS reported success.
+  A short hostname by itself may not resolve later; use its resolvable
+  .local name or IP address if necessary.
+
+BUILD AND VALIDATION
+The package contains the new official interlocking-folders icon PNG, app metadata,
+Objective-C source, offline test fixtures and Build.command. The script
+generates the ICNS, runs the parser tests, builds an ARM64 application by
+default, then verifies its architecture and local ad-hoc signature.
+Optional Intel build: ARCH=x86_64 bash Build.command (not tested).
+If rebuilding, move any existing QuietMount.app out of the source folder
+first. No installation or launch occurs automatically during the build.
+
+The development workspace is Linux without the macOS SDK; compilation,
+the actual SMB utility, native UI, discovery, mounting and Keychain behavior
+must be validated on a Mac. See TESTING.txt for the suggested checklist.
+This package is a source release, not a notarized prebuilt application.
+Build.command locally applies an ad-hoc signature. The source is released
+under the MIT License; see LICENSE.
+
+TROUBLESHOOTING
+Activity Monitor: search QuietMount. Terminal state log:
+  log show --last 10m --style compact --predicate 'process == "QuietMount"'
+To revert: quit QuietMount, replace it with the prior 0.2 app and check its
+login item. The same bundle identifier and saved share format are retained.

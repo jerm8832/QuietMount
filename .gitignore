@@ -1,0 +1,5 @@
+.DS_Store
+QuietMount.app/
+.quietmount-build.*/
+*.dSYM/
+*.xcuserstate

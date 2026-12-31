@@ -1,0 +1,114 @@
+<p align="center">
+  <img src="QuietMount.png" alt="QuietMount interlocking folders app icon" width="128">
+</p>
+
+<h1 align="center">QuietMount</h1>
+<p align="center"><em>Your network drives. Connected quietly.</em></p>
+<p align="center">Version 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
+
+QuietMount is a lightweight, native macOS menu bar utility for automatically connecting SMB network shares. It is designed for people who regularly use a NAS, file server, or shared folder and want their drives to reconnect without having to mount them manually after signing in.
+
+QuietMount uses native AppKit, local macOS utilities, and macOS-managed authentication. There is no browser engine, Homebrew dependency, external package, or telemetry.
+
+## Features
+
+- **Automatic SMB connections:** Configure multiple shares, each with a startup delay, retry interval, and maximum number of attempts.
+- **Network share browser:** Discover Bonjour SMB servers, enter a server manually, list its available disk shares, and populate connection settings from a chosen folder.
+- **Mounted drives:** Identify already mounted SMB shares and add them directly from the menu.
+- **Quiet operation:** Background connection attempts use the macOS NetFS framework without presenting a password dialog. Network discovery and share listing occur only when requested.
+- **Keychain authentication:** Sign in through Finder and save credentials in macOS Keychain. QuietMount does not store passwords in its settings.
+- **Menu bar controls:** Connect, open in Finder, safely disconnect, pause, resume, and optionally launch at login.
+- **Native app:** Built using Objective-C and Apple frameworks, with no third-party runtime dependencies.
+
+## Requirements
+
+- macOS 13 (Ventura) or later.
+- Apple Silicon Mac (default build is ARM64).
+- Apple Command Line Tools to build from source.
+- An SMB server reachable on standard port 445.
+
+An optional Intel build is available with `ARCH=x86_64 bash Build.command`; Intel runtime behavior has not been verified.
+
+## Build and install
+
+Version 0.3 is distributed as source code. The build script produces a locally ad-hoc signed application; no Apple-notarized binary is included.
+
+1. Download or clone the repository:
+
+   ```bash
+   git clone https://github.com/jerm8832/QuietMount.git
+   cd QuietMount
+   ```
+
+   Alternatively, download the source ZIP, extract it, and open its folder.
+
+2. Ensure Apple's Command Line Tools are installed. If needed:
+
+   ```bash
+   xcode-select --install
+   ```
+
+3. Build the application:
+
+   ```bash
+   bash Build.command
+   ```
+
+   You may also double-click `Build.command` in Finder if the executable permission is retained. The script runs offline parser and address-validation tests, compiles the app, generates its icon, checks the architecture, and verifies its local signature.
+
+4. Move the resulting `QuietMount.app` into Applications. Quit any previous copy before replacing it.
+5. Open QuietMount and allow Local Network access if prompted.
+
+If rebuilding from the same folder, first move the previous `QuietMount.app` out of that folder.
+
+## Getting started
+
+1. Click the QuietMount menu bar icon and select **Add Network Share**.
+2. Choose **Browse Network Shares** to discover SMB servers, or enter a hostname or IP address manually.
+3. Click **List Shares** and select a folder. **Use Share** fills in the connection details.
+4. If authentication is required, use **Sign In with Finder** and save your credentials to Keychain when offered.
+5. Configure your startup delay, retry interval, maximum attempts, and whether the share should connect automatically.
+6. Click **Save**. Use **Connect Now** to try immediately.
+
+You can also choose **Mounted Drives** to add a share that is already mounted in Finder.
+
+For detailed instructions, including troubleshooting and retry behavior, see the [user guide](USER-GUIDE.txt).
+
+## Privacy and resource usage
+
+QuietMount stores the server, share name, display name, and connection preferences in local macOS settings. It does not store SMB passwords or the optional temporary browsing username in those settings. Credentials are handled by macOS and Keychain.
+
+QuietMount does not continuously scan the network. Bonjour discovery is limited to eight seconds, and on-demand share enumeration uses `smbutil view -N` with a 15-second limit. Mount monitoring uses local volume notifications rather than a repeating polling timer. Failed retries stop at the configured limit.
+
+Actual idle CPU and memory measurements vary by system and have not yet been independently benchmarked.
+
+## Known limitations
+
+- Only SMB root shares on standard port 445 are supported. WebDAV, NFS, custom ports, and IPv6 are not currently supported.
+- Discovery finds servers that advertise SMB through Bonjour; other servers can be entered manually.
+- Some servers do not allow share enumeration without an authenticated session. Manual entry remains available.
+- Mounted status is based on the cached macOS mount table. Different hostnames or IP aliases for the same server may not match the existing mount.
+- The source build is locally signed, not Apple-notarized. macOS privacy and Keychain prompts are controlled by the operating system.
+
+The build includes offline parser tests. Native UI, authentication, discovery, and real SMB connections should be checked on the target Mac using [TESTING.txt](TESTING.txt).
+
+## Project files
+
+| File | Purpose |
+| --- | --- |
+| `QuietMount.m` | Native menu bar application and connection management |
+| `QMShareListing.m` / `.h` | SMB share-list parser and address validation |
+| `QuietMount.png` | Official app icon |
+| `Info.plist` | macOS app bundle metadata |
+| `Build.command` | Local macOS build and test script |
+| `Tests/` | Offline share-list parsing tests |
+
+## Feedback and contributions
+
+Bug reports, feature requests, and improvements are welcome through [GitHub Issues](https://github.com/jerm8832/QuietMount/issues). When reporting an SMB issue, include your macOS version and the relevant error message, but do not post passwords, personal hostnames, or account details.
+
+See the [changelog](CHANGELOG.md) for release history.
+
+## License
+
+QuietMount is available under the [MIT License](LICENSE).

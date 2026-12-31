@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>QuietMount</string>
+	<key>CFBundleExecutable</key>
+	<string>QuietMount</string>
+	<key>CFBundleIconFile</key>
+	<string>QuietMount</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.quietmount.prototype</string>
+	<key>CFBundleName</key>
+	<string>QuietMount</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.3</string>
+	<key>CFBundleVersion</key>
+	<string>5</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>QuietMount connects to your configured SMB shares and discovers network servers only when requested.</string>
+</dict>
+</plist>
