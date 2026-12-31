@@ -1,14 +1,32 @@
 <p align="center">
-  <img src="QuietMount.png" alt="QuietMount interlocking folders app icon" width="128">
+  <img src="QuietMount.png" alt="QuietMount interlocking folders app icon" width="144">
 </p>
 
 <h1 align="center">QuietMount</h1>
 <p align="center"><em>Your network drives. Connected quietly.</em></p>
+<p align="center">
+  <a href="https://github.com/jerm8832/QuietMount/releases/latest">
+    <img src="https://img.shields.io/badge/Download-QuietMount-FF6947?style=for-the-badge&logo=apple&logoColor=white" alt="Download QuietMount for Apple Silicon">
+  </a>
+</p>
 <p align="center">Version 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
 
 QuietMount is a lightweight, native macOS menu bar utility for automatically connecting SMB network shares. It is designed for people who regularly use a NAS, file server, or shared folder and want their drives to reconnect without having to mount them manually after signing in.
 
 QuietMount uses native AppKit, local macOS utilities, and macOS-managed authentication. There is no browser engine, Homebrew dependency, external package, or telemetry.
+
+## Download and install
+
+**No compiling required.** Download the prebuilt Apple Silicon application from the [latest release](https://github.com/jerm8832/QuietMount/releases/latest).
+
+1. Under **Assets**, download the ARM64 application ZIP (not the automatically generated source code ZIP).
+2. Extract the ZIP and move `QuietMount.app` into your Applications folder.
+3. Open QuietMount and allow Local Network access if prompted.
+4. Look for the QuietMount menu bar icon and choose **Add Network Share** to get started.
+
+**Requirements:** Apple Silicon Mac, macOS 13 (Ventura) or later, and an accessible SMB server on port 445.
+
+The prebuilt application is not Apple-notarized. macOS may display a security warning when it is opened. Only download QuietMount from this project's official repository. If you prefer to build it yourself, follow the [source build instructions](#build-from-source) below.
 
 ## Features
 
@@ -20,18 +38,24 @@ QuietMount uses native AppKit, local macOS utilities, and macOS-managed authenti
 - **Menu bar controls:** Connect, open in Finder, safely disconnect, pause, resume, and optionally launch at login.
 - **Native app:** Built using Objective-C and Apple frameworks, with no third-party runtime dependencies.
 
-## Requirements
+## Getting started
 
-- macOS 13 (Ventura) or later.
-- Apple Silicon Mac (default build is ARM64).
-- Apple Command Line Tools to build from source.
-- An SMB server reachable on standard port 445.
+1. Click the QuietMount menu bar icon and select **Add Network Share**.
+2. Choose **Browse Network Shares** to discover SMB servers, or enter a hostname or IP address manually.
+3. Click **List Shares** and select a folder. **Use Share** fills in the connection details.
+4. If authentication is required, use **Sign In with Finder** and save your credentials to Keychain when offered.
+5. Configure your startup delay, retry interval, maximum attempts, and whether the share should connect automatically.
+6. Click **Save**. Use **Connect Now** to try immediately.
 
-An optional Intel build is available with `ARCH=x86_64 bash Build.command`; Intel runtime behavior has not been verified.
+You can also choose **Mounted Drives** to add a share that is already mounted in Finder.
 
-## Build and install
+For detailed instructions, including troubleshooting and retry behavior, see the [user guide](USER-GUIDE.txt).
 
-Version 0.3 is distributed as source code. The build script produces a locally ad-hoc signed application; no Apple-notarized binary is included.
+## Build from source
+
+Building from source requires Apple's Command Line Tools. The build script produces a locally ad-hoc signed application.
+
+The default architecture is ARM64. An optional Intel build is available with `ARCH=x86_64 bash Build.command`; Intel runtime behavior has not been verified.
 
 1. Download or clone the repository:
 
@@ -61,19 +85,6 @@ Version 0.3 is distributed as source code. The build script produces a locally a
 
 If rebuilding from the same folder, first move the previous `QuietMount.app` out of that folder.
 
-## Getting started
-
-1. Click the QuietMount menu bar icon and select **Add Network Share**.
-2. Choose **Browse Network Shares** to discover SMB servers, or enter a hostname or IP address manually.
-3. Click **List Shares** and select a folder. **Use Share** fills in the connection details.
-4. If authentication is required, use **Sign In with Finder** and save your credentials to Keychain when offered.
-5. Configure your startup delay, retry interval, maximum attempts, and whether the share should connect automatically.
-6. Click **Save**. Use **Connect Now** to try immediately.
-
-You can also choose **Mounted Drives** to add a share that is already mounted in Finder.
-
-For detailed instructions, including troubleshooting and retry behavior, see the [user guide](USER-GUIDE.txt).
-
 ## Privacy and resource usage
 
 QuietMount stores the server, share name, display name, and connection preferences in local macOS settings. It does not store SMB passwords or the optional temporary browsing username in those settings. Credentials are handled by macOS and Keychain.
@@ -88,7 +99,7 @@ Actual idle CPU and memory measurements vary by system and have not yet been ind
 - Discovery finds servers that advertise SMB through Bonjour; other servers can be entered manually.
 - Some servers do not allow share enumeration without an authenticated session. Manual entry remains available.
 - Mounted status is based on the cached macOS mount table. Different hostnames or IP aliases for the same server may not match the existing mount.
-- The source build is locally signed, not Apple-notarized. macOS privacy and Keychain prompts are controlled by the operating system.
+- The prebuilt application and source builds are locally signed, not Apple-notarized. macOS privacy and Keychain prompts are controlled by the operating system.
 
 The build includes offline parser tests. Native UI, authentication, discovery, and real SMB connections should be checked on the target Mac using [TESTING.txt](TESTING.txt).
 
