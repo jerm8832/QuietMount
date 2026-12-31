@@ -5,7 +5,7 @@
 <h1 align="center">QuietMount</h1>
 <p align="center"><em>Your network drives. Connected quietly.</em></p>
 <p align="center">
-  <a href="https://github.com/jerm8832/QuietMount/releases/latest">
+  <a href="https://github.com/jerm8832/QuietMount/releases/download/v0.3/QuietMount-0.3-arm64.zip">
     <img src="https://img.shields.io/badge/Download-QuietMount-FF6947?style=for-the-badge&logo=apple&logoColor=white" alt="Download QuietMount for Apple Silicon">
   </a>
 </p>
@@ -17,9 +17,9 @@ QuietMount uses native AppKit, local macOS utilities, and macOS-managed authenti
 
 ## Download and install
 
-**No compiling required.** Download the prebuilt Apple Silicon application from the [latest release](https://github.com/jerm8832/QuietMount/releases/latest).
+**No compiling required.** [Download QuietMount for Apple Silicon](https://github.com/jerm8832/QuietMount/releases/download/v0.3/QuietMount-0.3-arm64.zip). The [release page](https://github.com/jerm8832/QuietMount/releases/latest) includes release notes and source downloads.
 
-1. Under **Assets**, download the ARM64 application ZIP (not the automatically generated source code ZIP).
+1. Click the download button above to download the ARM64 application ZIP.
 2. Extract the ZIP and move `QuietMount.app` into your Applications folder.
 3. Open QuietMount and allow Local Network access if prompted.
 4. Look for the QuietMount menu bar icon and choose **Add Network Share** to get started.
