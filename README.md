@@ -10,6 +10,7 @@
   </a>
 </p>
 <p align="center">Version 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
+<p align="center"><a href="https://github.com/jerm8832/QuietMount/issues/new?title=Feature%20request%3A%20&amp;body=%23%23%20Feature%20request%0A%0A**What%20problem%20would%20this%20solve%3F**%0A%0A%0A**What%20would%20you%20like%20QuietMount%20to%20do%3F**%0A%0A%0A**Additional%20context%20(optional)**%0A%0A">Request a feature</a></p>
 
 QuietMount is a lightweight, native macOS menu bar utility for automatically connecting SMB network shares. It is designed for people who regularly use a NAS, file server, or shared folder and want their drives to reconnect without having to mount them manually after signing in.
 
@@ -124,7 +125,7 @@ The build includes offline parser tests. Native UI, authentication, discovery, a
 
 ## Feedback and contributions
 
-Bug reports, feature requests, and improvements are welcome through [GitHub Issues](https://github.com/jerm8832/QuietMount/issues). When reporting an SMB issue, include your macOS version and the relevant error message, but do not post passwords, personal hostnames, or account details.
+Have an idea for QuietMount? [Request a feature](https://github.com/jerm8832/QuietMount/issues/new?title=Feature%20request%3A%20&body=%23%23%20Feature%20request%0A%0A**What%20problem%20would%20this%20solve%3F**%0A%0A%0A**What%20would%20you%20like%20QuietMount%20to%20do%3F**%0A%0A%0A**Additional%20context%20(optional)**%0A%0A). Bug reports and improvements are also welcome through [GitHub Issues](https://github.com/jerm8832/QuietMount/issues). When reporting an SMB issue, include your macOS version and the relevant error message, but do not post passwords, personal hostnames, or account details.
 
 See the [changelog](CHANGELOG.md) for release history.
 
