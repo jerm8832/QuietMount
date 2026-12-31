@@ -38,6 +38,14 @@ The prebuilt application is not Apple-notarized. macOS may display a security wa
 - **Menu bar controls:** Connect, open in Finder, safely disconnect, pause, resume, and optionally launch at login.
 - **Native app:** Built using Objective-C and Apple frameworks, with no third-party runtime dependencies.
 
+## Screenshot
+
+<p align="center">
+  <img src="screenshots/network-share-browser.png" alt="QuietMount Browse Network Shares dialog showing an SMB share with Mounted status" width="560">
+</p>
+
+<p align="center"><em>Browse SMB shares and see mounted status at a glance. Screenshot edited to anonymize the server name and remove the desktop background.</em></p>
+
 ## Getting started
 
 1. Click the QuietMount menu bar icon and select **Add Network Share**.
