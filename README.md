@@ -16,9 +16,9 @@ QuietMount is a lightweight, native macOS menu bar utility for automatically con
 
 QuietMount uses native AppKit, local macOS utilities, and macOS-managed authentication. There is no browser engine, Homebrew dependency, external package, or telemetry.
 
-## Version 0.4 development
+## What's new in 0.4
 
-This branch contains the unreleased 0.4 source. The download button and install instructions still refer to the stable 0.3 release until testing is complete and a 0.4 binary is published.
+QuietMount 0.4 source is ready for release and has been built and exercised on an Apple Silicon Mac. The download button continues to point to the published 0.3 application until the 0.4 binary is available.
 
 - **Check for Updates…** opens release notes and offers the official Apple Silicon ZIP if a newer stable GitHub release is published. Optional daily checks are off by default; updates are always installed manually.
 - Event-driven reconnects re-arm eligible automatically managed shares after wake or a usable network-path change, respecting per-share retry limits, pause/disconnect, and authentication requirements.

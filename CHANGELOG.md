@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.4 — In development
+## Version 0.4 — 2027-01-01
 
 ### Added
 
@@ -21,7 +21,8 @@
 
 - Existing Apple Silicon build target, official icon, bundle identifier, saved shares, SMB browser, Keychain authentication, and configurable retry delays and caps.
 - Native frameworks, no third-party dependencies, no telemetry, no continuous network scanning.
-- The public 0.3 release remains available while this version is tested. No Intel binary is being released for 0.4.
+- Apple Silicon release only; no Intel binary. The prior 0.3 release remains available in GitHub Releases.
+- Built and functionally tested by the project owner on an M5 MacBook Air. Quantitative performance measurements have not yet been recorded.
 
 ## Version 0.3 — 2026-12-31
 
