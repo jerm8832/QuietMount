@@ -1,14 +1,34 @@
-QUIETMOUNT 0.3
+QUIETMOUNT 0.4
 Your network drives. Connected quietly.
 
 QuietMount is a lightweight, native AppKit menu bar utility for managing
 SMB network shares. This release targets macOS 13 and newer.
-Version 0.3 builds on 0.2's connection engine, retry options,
-mounted-drive picker and Bonjour discovery. It adds a network share
-browser with on-demand remote share enumeration and the new official
-interlocking-folders application icon.
+Version 0.4 retains 0.3's connection engine, share browser, Keychain
+authentication, and official interlocking-folders application icon.
+It adds an update checker, event-driven recovery, and efficiency improvements.
 
-WHAT'S NEW
+WHAT'S NEW IN 0.4
+- Check for Updates… in the main menu. It retrieves public GitHub release
+  metadata and shows release notes for newer stable versions. The app
+  offers the matching Apple Silicon ZIP or the release page if no ZIP exists.
+- Automatically Check for Updates is off by default. When enabled, it checks
+  at most once per 24 hours (including failed requests) while running or
+  after waking. Manual checks can be made at any time. A new version is
+  announced once, and remains available in the menu. If a menu or dialog is
+  open, the automatic result stays in the menu instead of interrupting it.
+  Updates are never downloaded or installed without explicit user action.
+- A wake or usable network-path change can restart a stopped or idle
+  automatic share, with the user's configured delay and retry cap.
+  A two-second debounce and per-share one-minute cooldown limit churn.
+  Paused, manually disconnected, manually managed, active and sign-in-needed
+  shares are not restarted. A stale macOS mount is not forcibly ejected.
+- Native bounded port-445 checks replace netcat. A three-second same-server
+  cache, mount-table snapshots, cached menu icon artwork and lazy menus
+  reduce repeated work. The menu shows retry countdowns when opened, status
+  icons and the last connection error. Compilation is size-optimized.
+- Additional offline version, GitHub release and reconnect-policy tests.
+
+NETWORK BROWSER FEATURES RETAINED FROM 0.3
 - Browse Network Shares in the Add/Edit Network Share dialog.
 - Discover local SMB servers via Bonjour or enter a hostname/IPv4 address.
 - List available disk shares using macOS /usr/bin/smbutil view -N.
@@ -21,7 +41,7 @@ WHAT'S NEW
 - Offline parser and address validation tests run as part of the build.
 
 QUICK START (APPLE SILICON)
-1. Unzip this package and open the QuietMount-0.3 folder.
+1. Unzip this package and open the QuietMount source folder.
 2. Double-click Build.command. If macOS blocks the script, open Terminal,
    type "bash " (with a trailing space), drag Build.command into Terminal,
    and press Return. Apple's Command Line Tools are required; no Homebrew.
@@ -55,7 +75,8 @@ QUICK START (APPLE SILICON)
    Use the saved share's submenu > Sign In Using Finder if necessary.
 7. Select Connect Now to start a fresh attempt without a startup delay.
    If the server is unavailable the share stops after its configured retry
-   limit. Connect Now, Resume, or relaunch to initiate a fresh cycle.
+   limit. Connect Now, Resume, relaunch, or an eligible wake/network-path
+   recovery event can initiate a fresh capped cycle.
 
 EXISTING FEATURES
 - Native macOS menu bar with a template icon (active/offline/paused).
@@ -71,7 +92,8 @@ EXISTING FEATURES
 - Local mount notifications rather than a repeating mount polling timer.
   A share ejected outside QuietMount can reconnect if automatic connection
   is enabled. Use Disconnect or Pause This Share to stay disconnected.
-- A failed retry cycle does not restart on unrelated network events.
+- A failed retry cycle does not restart due to unrelated volume events.
+  Wake or a usable network-path change can re-arm eligible automatic shares.
 - No telemetry, browser engine, packages or external dependencies.
 
 BROWSER BEHAVIOR AND LIMITATIONS
@@ -97,13 +119,15 @@ BROWSER BEHAVIOR AND LIMITATIONS
   mount may remain listed until macOS recovers or ejects it.
 - The browser lists root SMB shares, not subfolders. QuietMount supports
   standard SMB port 445, hostname/IPv4 and root shares; no IPv6, custom
-  ports, WebDAV, NFS, continuous discovery or automatic updates.
+  ports, WebDAV, NFS, continuous discovery or automatic update installation.
 - Browser output is held in an unlinked temporary file with bounded
   readback, not logged or saved. Listing is asynchronous and a stop/timeout
   terminates the subprocess. No listing timer or discovery is active when
-  the browser is closed. Login and retry behavior are unchanged.
+  the browser is closed. Existing login and per-cycle retry limits are preserved.
 - Actual CPU and memory use have not been measured. There is no continuous
   browser polling or background discovery, and no network scan at login.
+  Network-path notifications are passive. Automatic GitHub checks are off
+  by default; enabled checks send no saved share or account information.
 
 CONNECTION NOTES
 - Pause cancels scheduled/queued attempts. An in-progress macOS mount may
@@ -122,9 +146,10 @@ CONNECTION NOTES
 BUILD AND VALIDATION
 The package contains the new official interlocking-folders icon PNG, app metadata,
 Objective-C source, offline test fixtures and Build.command. The script
-generates the ICNS, runs the parser tests, builds an ARM64 application by
+generates the ICNS, runs the share parser, version, update parser and recovery policy tests, builds an ARM64 application by
 default, then verifies its architecture and local ad-hoc signature.
-Optional Intel build: ARCH=x86_64 bash Build.command (not tested).
+The existing optional Intel source-build flag is retained but not tested;
+no Intel binary is planned for the 0.4 release.
 If rebuilding, move any existing QuietMount.app out of the source folder
 first. No installation or launch occurs automatically during the build.
 
@@ -138,5 +163,5 @@ under the MIT License; see LICENSE.
 TROUBLESHOOTING
 Activity Monitor: search QuietMount. Terminal state log:
   log show --last 10m --style compact --predicate 'process == "QuietMount"'
-To revert: quit QuietMount, replace it with the prior 0.2 app and check its
+To revert: quit QuietMount, replace it with the prior 0.3 app and check its
 login item. The same bundle identifier and saved share format are retained.

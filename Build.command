@@ -34,17 +34,30 @@ done
 # Native arm64 by default. For Intel, run ARCH=x86_64 bash Build.command.
 ARCH="${ARCH:-arm64}"
 case "$ARCH" in arm64|x86_64) ;; *) echo "Unsupported architecture: $ARCH"; exit 1;; esac
-# Run the Foundation-only tests on the host Mac before compiling the app.
-# These fixtures are offline and do not query the local network.
+# Run offline tests on the host Mac before compiling the app.
+# These fixtures never contact GitHub or the local network.
+echo "Testing version comparison and reconnect policy…"
+/usr/bin/xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 \
+  QMPolicy.c Tests/PolicyTests.c -o "$TEMP/PolicyTests"
+"$TEMP/PolicyTests"
+echo "Testing GitHub release parsing…"
+/usr/bin/xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Os \
+  -c QMPolicy.c -o "$TEMP/QMPolicy-host.o"
+/usr/bin/xcrun --sdk macosx clang -mmacosx-version-min=13.0 \
+  -fobjc-arc -Wall -Wextra -O2 -framework Foundation \
+  QMUpdate.m Tests/UpdateTests.m "$TEMP/QMPolicy-host.o" -o "$TEMP/UpdateTests"
+"$TEMP/UpdateTests"
 echo "Testing SMB share listing parser and address validation…"
 /usr/bin/xcrun --sdk macosx clang -mmacosx-version-min=13.0 \
   -fobjc-arc -Wall -Wextra -O2 -framework Foundation \
   QMShareListing.m Tests/ShareListingTests.m -o "$TEMP/ShareListingTests"
 "$TEMP/ShareListingTests"
+/usr/bin/xcrun --sdk macosx clang -arch "$ARCH" -std=c11 -mmacosx-version-min=13.0 \
+  -Wall -Wextra -Os -c QMPolicy.c -o "$TEMP/QMPolicy-app.o"
 /usr/bin/xcrun --sdk macosx clang -arch "$ARCH" -mmacosx-version-min=13.0 \
-  -fobjc-arc -fblocks -Wall -Wextra -O2 \
-  -framework AppKit -framework Foundation -framework NetFS -framework ServiceManagement \
-  QuietMount.m QMShareListing.m -o "$BUNDLE/Contents/MacOS/QuietMount"
+  -fobjc-arc -fblocks -Wall -Wextra -Os -Wl,-dead_strip \
+  -framework AppKit -framework Foundation -framework NetFS -framework ServiceManagement -framework Network \
+  QuietMount.m QMShareListing.m QMUpdate.m "$TEMP/QMPolicy-app.o" -o "$BUNDLE/Contents/MacOS/QuietMount"
 /usr/bin/lipo -verify_arch "$ARCH" "$BUNDLE/Contents/MacOS/QuietMount"
 /usr/bin/codesign --force --sign - "$BUNDLE"
 /usr/bin/codesign --verify --strict --verbose=2 "$BUNDLE"

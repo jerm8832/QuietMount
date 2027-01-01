@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <NetFS/NetFS.h>
+#import <Network/Network.h>
+#import <math.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <dispatch/dispatch.h>
 #import <sys/mount.h>
@@ -11,6 +13,13 @@
 #import <string.h>
 #import <stdlib.h>
 #import "QMShareListing.h"
+#import "QMPolicy.h"
+#import "QMUpdate.h"
+
+static NSString *AppVersion(void) {
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0.4";
+}
+static NSString *AppTitle(void) { return [@"QuietMount " stringByAppendingString:AppVersion()]; }
 
 static NSString *Trim(NSString *s) {
     return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -61,9 +70,9 @@ static NSArray<NSDictionary *> *MountedShares(void) {
 static NSString *CanonicalHost(NSString *host) {
     return [host hasSuffix:@"."] ? [host substringToIndex:host.length-1] : host;
 }
-static NSString *MountedPath(NSURL *target) {
+static NSString *MountedPathInSnapshot(NSURL *target, NSArray<NSDictionary *> *snapshot) {
     if(!target.host.length || !target.path.length) return nil;
-    for (NSDictionary *entry in MountedShares()) {
+    for (NSDictionary *entry in snapshot) {
         if ([CanonicalHost(entry[@"host"]) caseInsensitiveCompare:CanonicalHost(target.host)]==NSOrderedSame &&
             [[@"/" stringByAppendingString:entry[@"folder"]] caseInsensitiveCompare:target.path]==NSOrderedSame)
             return entry[@"path"];
@@ -71,26 +80,42 @@ static NSString *MountedPath(NSURL *target) {
     return nil;
 }
 
-// Proven QuietNAS probe; runs on a worker queue and has a bounded duration.
+static NSString *MountedPath(NSURL *target) {
+    return MountedPathInSnapshot(target, MountedShares());
+}
+
+// A native, bounded TCP connectivity check. No netcat child process, repeated
+// sleeps or password prompts. The serial mount worker waits, never the UI.
 static BOOL SMBReachable(NSString *host) {
-    NSTask *task = [[NSTask alloc] init];
-    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/nc"];
-    task.arguments = @[@"-z", @"-G", @"3", @"-w", @"3", host, @"445"];
-    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
-    task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
-    task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    if (![task launchAndReturnError:NULL]) return NO;
-    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 6;
-    while (task.isRunning && NSProcessInfo.processInfo.systemUptime < deadline)
-        [NSThread sleepForTimeInterval:0.1];
-    if (task.isRunning) {
-        [task terminate];
-        for (int i = 0; i < 5 && task.isRunning; i++) [NSThread sleepForTimeInterval:0.1];
-        if (task.isRunning) kill(task.processIdentifier, SIGKILL);
-        [task waitUntilExit];
-        return NO;
-    }
-    return task.terminationReason == NSTaskTerminationReasonExit && task.terminationStatus == 0;
+    nw_endpoint_t endpoint = nw_endpoint_create_host(host.UTF8String, "445");
+    nw_parameters_t parameters = nw_parameters_create_secure_tcp(
+        NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION);
+    if (!endpoint || !parameters) return NO;
+    nw_connection_t connection = nw_connection_create(endpoint, parameters);
+    if (!connection) return NO;
+    static dispatch_queue_t callbacks;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        callbacks = dispatch_queue_create("com.quietmount.probes", DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL reachable = NO;
+    __block BOOL complete = NO;
+    nw_connection_set_queue(connection, callbacks);
+    nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t state, nw_error_t error) {
+        (void)error;
+        if (complete) return;
+        if (state == nw_connection_state_ready || state == nw_connection_state_failed ||
+            state == nw_connection_state_cancelled) {
+            complete = YES;
+            reachable = state == nw_connection_state_ready;
+            dispatch_semaphore_signal(done);
+        }
+    });
+    nw_connection_start(connection);
+    long wait = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
+    nw_connection_cancel(connection);
+    return wait == 0 && reachable;
 }
 
 static int MountQuietly(NSURL *url) {
@@ -107,10 +132,6 @@ static BOOL AuthError(int status) {
            status == -5046 || status == -6004 || status == -25293 || status == -25308;
 }
 
-typedef NS_ENUM(NSInteger, QMState) {
-    QMIdle, QMWaiting, QMBusy, QMConnected, QMOffline, QMAuth, QMPaused, QMDisconnecting
-};
-
 @interface QMShare : NSObject
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, copy) NSString *host;
@@ -124,6 +145,9 @@ typedef NS_ENUM(NSInteger, QMState) {
 @property(nonatomic) QMState state;
 @property(nonatomic) BOOL hold;
 @property(nonatomic, copy) NSString *detail;
+@property(nonatomic, copy) NSString *lastError;
+@property(nonatomic) NSTimeInterval nextAttemptUptime;
+@property(nonatomic) NSTimeInterval lastRecovery;
 @property(nonatomic, readonly) NSURL *url;
 - (NSDictionary *)record;
 + (instancetype)fromRecord:(NSDictionary *)record;
@@ -166,7 +190,7 @@ static NSString *StateText(QMShare *s) {
     return @"Disconnected";
 }
 
-static NSImage *MenuIcon(BOOL active, BOOL paused) {
+static NSImage *DrawMenuIcon(BOOL active, BOOL paused) {
     // Hand-drawn 20x18 monochrome server and crescent, as a native template image.
     NSImage *image = [NSImage imageWithSize:NSMakeSize(20,18) flipped:NO drawingHandler:^BOOL(NSRect r) {
         (void)r;
@@ -196,6 +220,25 @@ static NSImage *MenuIcon(BOOL active, BOOL paused) {
     }];
     image.template=YES;
     return image;
+}
+
+static NSImage *MenuIcon(BOOL active, BOOL paused) {
+    // AppKit calls this on the main thread. Keep the four original variants
+    // rather than allocating a new drawing block after every state change.
+    static NSArray<NSImage *> *icons;
+    if (!icons) icons = @[DrawMenuIcon(NO, NO), DrawMenuIcon(YES, NO),
+                          DrawMenuIcon(NO, YES), DrawMenuIcon(YES, YES)];
+    return icons[(active ? 1 : 0) + (paused ? 2 : 0)];
+}
+
+static NSString *StateDetail(QMShare *share) {
+    if (share.state == QMWaiting) {
+        NSTimeInterval remaining = MAX(0, share.nextAttemptUptime - NSProcessInfo.processInfo.systemUptime);
+        NSInteger seconds = (NSInteger)ceil(remaining);
+        if (seconds == 0) return @"Attempt queued";
+        return [NSString stringWithFormat:@"Next attempt in %ld seconds", (long)seconds];
+    }
+    return share.detail ?: StateText(share);
 }
 
 // A short-lived, on-demand Bonjour browser. It is never created at login,
@@ -660,7 +703,42 @@ static BOOL SameHost(NSString *a,NSString *b) {
 @property(nonatomic,strong) dispatch_queue_t worker;
 @property(nonatomic) BOOL paused;
 @property(nonatomic) BOOL menuOpen;
+// Main-thread event monitoring. A single short-lived debounce timer is created
+// only after a network change or wake, never as a repeating network poll.
+@property(nonatomic,strong) nw_path_monitor_t pathMonitor;
+@property(nonatomic) BOOL pathSeen;
+@property(nonatomic,strong) NSTimer *recoveryTimer;
+@property(nonatomic) NSUInteger networkEpoch;
+// Worker-queue-only cache of the most recent TCP probe; it is intentionally
+// tiny and short-lived. A network or manual retry invalidates its epoch.
+@property(nonatomic,copy) NSString *probeHost;
+@property(nonatomic) NSUInteger probeEpoch;
+@property(nonatomic) NSTimeInterval probeTime;
+@property(nonatomic) BOOL probeResult;
+@property(nonatomic,strong) NSURLSession *updateSession;
+@property(nonatomic,strong) NSTimer *updateTimer;
+@property(nonatomic) BOOL updateManual;
+@property(nonatomic,strong) QMRelease *availableUpdate;
+@property(nonatomic,copy) NSString *updateStatus;
+- (void)refresh;
+- (void)rebuildMenu;
+- (void)reconcile:(BOOL)autoReconnect;
+- (void)start:(QMShare *)share delay:(NSInteger)delay;
+- (void)beginUnmountedCycle:(QMShare *)share delay:(NSInteger)delay;
+- (void)schedule:(QMShare *)share delay:(NSInteger)delay;
+- (void)requestRecovery;
+- (void)scheduleUpdateCheck;
+- (void)checkForUpdatesManually:(BOOL)manual;
+- (void)startPathMonitor;
+- (BOOL)probeHost:(NSString *)host epoch:(NSUInteger)epoch;
+- (void)showAvailableUpdate:(id)sender;
+- (void)showUpdateMessage:(NSString *)message;
 @end
+
+static NSString * const QMAutoUpdateKey = @"AutomaticallyCheckForUpdates";
+static NSString * const QMLastUpdateCheckKey = @"LastUpdateCheck";
+static NSString * const QMAnnouncedVersionKey = @"LastAnnouncedUpdate";
+static const NSTimeInterval QMUpdateInterval = 24 * 60 * 60;
 
 @implementation QMController
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
@@ -679,12 +757,73 @@ static BOOL SameHost(NSString *a,NSString *b) {
     NSNotificationCenter *nc=NSWorkspace.sharedWorkspace.notificationCenter;
     [nc addObserver:self selector:@selector(volumeChanged:) name:NSWorkspaceDidMountNotification object:nil];
     [nc addObserver:self selector:@selector(volumeChanged:) name:NSWorkspaceDidUnmountNotification object:nil];
-    [nc addObserver:self selector:@selector(volumeChanged:) name:NSWorkspaceDidWakeNotification object:nil];
+    [nc addObserver:self selector:@selector(didWake:) name:NSWorkspaceDidWakeNotification object:nil];
+    NSArray<NSDictionary *> *snapshot = MountedShares();
     for (QMShare *s in self.shares) {
-        if (MountedPath(s.url)) {s.state=QMConnected; s.detail=@"Share is mounted";}
-        else if(s.automatic) [self start:s delay:s.delay];
+        if (MountedPathInSnapshot(s.url, snapshot)) {s.state=QMConnected; s.detail=@"Share is mounted";}
+        else if(s.automatic) [self beginUnmountedCycle:s delay:s.delay];
     }
     [self refresh];
+    [self rebuildMenu]; // An initial menu is needed before the first click.
+    [self startPathMonitor];
+    [self scheduleUpdateCheck];
+}
+- (void)applicationWillTerminate:(NSNotification *)note {
+    (void)note;
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [self.recoveryTimer invalidate];
+    [self.updateTimer invalidate];
+    if (self.pathMonitor) nw_path_monitor_cancel(self.pathMonitor);
+    [self.updateSession invalidateAndCancel];
+}
+- (void)startPathMonitor {
+    self.pathMonitor = nw_path_monitor_create();
+    if (!self.pathMonitor) return;
+    __weak QMController *weakSelf = self;
+    nw_path_monitor_set_queue(self.pathMonitor, dispatch_get_main_queue());
+    nw_path_monitor_set_update_handler(self.pathMonitor, ^(nw_path_t path) {
+        QMController *controller = weakSelf;
+        if (!controller) return;
+        BOOL hadPath = controller.pathSeen;
+        controller.pathSeen = YES;
+        controller.networkEpoch++;
+        // The initial snapshot is not a network change. Recovery is not
+        // gated on internet access: ordinary attempts and wake still work
+        // on private LANs. Only a usable path event triggers a fresh cycle.
+        if (hadPath && nw_path_get_status(path) == nw_path_status_satisfied) {
+            [controller requestRecovery];
+        }
+    });
+    nw_path_monitor_start(self.pathMonitor);
+}
+- (void)didWake:(NSNotification *)note {
+    (void)note;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.networkEpoch++;
+        [self requestRecovery];
+        [self scheduleUpdateCheck];
+    });
+}
+- (void)requestRecovery {
+    [self.recoveryTimer invalidate];
+    self.recoveryTimer = [NSTimer timerWithTimeInterval:2 target:self
+                         selector:@selector(recoverAfterNetworkEvent:) userInfo:nil repeats:NO];
+    self.recoveryTimer.tolerance = 0.5;
+    [NSRunLoop.mainRunLoop addTimer:self.recoveryTimer forMode:NSRunLoopCommonModes];
+}
+- (void)recoverAfterNetworkEvent:(NSTimer *)timer {
+    if (timer != self.recoveryTimer) return;
+    self.recoveryTimer = nil;
+    [self reconcile:YES];
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    for (QMShare *share in self.shares) {
+        if (QMRecoveryAllowed(share.state, share.automatic, share.hold, self.paused, now, share.lastRecovery)) {
+            share.lastRecovery = now;
+            // Reconcile already established that this eligible share is
+            // not mounted. A new cycle uses the user's normal delay/cap.
+            [self beginUnmountedCycle:share delay:share.delay];
+        }
+    }
 }
 - (void)save {
     NSMutableArray *records=[NSMutableArray array];
@@ -702,13 +841,19 @@ static BOOL SameHost(NSString *a,NSString *b) {
 - (void)refresh {
     NSUInteger mounted=0;
     for(QMShare *s in self.shares) if(s.state==QMConnected) mounted++;
-    self.item.button.image=MenuIcon(mounted>0,self.paused);
-    self.item.button.toolTip=[NSString stringWithFormat:@"QuietMount — %lu of %lu mounted",(unsigned long)mounted,(unsigned long)self.shares.count];
-    if (!self.menuOpen) [self rebuildMenu];
+    NSImage *icon = MenuIcon(mounted > 0, self.paused);
+    if (self.item.button.image != icon) self.item.button.image = icon;
+    NSString *tooltip = [NSString stringWithFormat:@"QuietMount — %lu of %lu mounted%@",
+        (unsigned long)mounted, (unsigned long)self.shares.count,
+        self.updateSession ? @" • Checking for updates…" :
+        (self.availableUpdate ? [NSString stringWithFormat:@" • Update %@ available", self.availableUpdate.version] : @"")];
+    if (![self.item.button.toolTip isEqualToString:tooltip]) self.item.button.toolTip = tooltip;
+    // The menu is refreshed lazily just before opening it, not on each
+    // mount notification or retry. Never mutate a menu while it is tracking.
 }
 - (void)rebuildMenu {
     [self.menu removeAllItems];
-    [self.menu addItem:[self entry:@"QuietMount 0.3" action:NULL object:nil enabled:NO]];
+    [self.menu addItem:[self entry:AppTitle() action:NULL object:nil enabled:NO]];
     NSUInteger mounted=0;
     for(QMShare *s in self.shares) if(s.state==QMConnected) mounted++;
     [self.menu addItem:[self entry:[NSString stringWithFormat:@"%lu of %lu shares mounted",(unsigned long)mounted,(unsigned long)self.shares.count] action:NULL object:nil enabled:NO]];
@@ -716,10 +861,21 @@ static BOOL SameHost(NSString *a,NSString *b) {
     if (!self.shares.count) [self.menu addItem:[self entry:@"No network shares yet" action:NULL object:nil enabled:NO]];
     for(QMShare *s in self.shares) {
         NSMenuItem *row=[self entry:[NSString stringWithFormat:@"%@ — %@",s.name,StateText(s)] action:NULL object:nil enabled:YES];
-        row.image=[NSImage imageWithSystemSymbolName:s.state==QMConnected?@"checkmark.circle.fill":@"externaldrive" accessibilityDescription:StateText(s)];
+        NSString *symbol = @"externaldrive";
+        switch (s.state) {
+            case QMConnected: symbol = @"checkmark.circle.fill"; break;
+            case QMWaiting: symbol = @"clock"; break;
+            case QMBusy: case QMDisconnecting: symbol = @"arrow.triangle.2.circlepath"; break;
+            case QMOffline: case QMAuth: symbol = @"exclamationmark.circle"; break;
+            case QMPaused: symbol = @"pause.circle"; break;
+            default: break;
+        }
+        row.image=[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:StateText(s)];
         NSMenu *sub=[[NSMenu alloc] initWithTitle:s.name]; sub.autoenablesItems=NO;
         [sub addItem:[self entry:s.url.absoluteString action:NULL object:nil enabled:NO]];
-        [sub addItem:[self entry:s.detail ?: StateText(s) action:NULL object:nil enabled:NO]];
+        [sub addItem:[self entry:StateDetail(s) action:NULL object:nil enabled:NO]];
+        if (s.lastError.length && s.state != QMConnected)
+            [sub addItem:[self entry:[@"Last error: " stringByAppendingString:s.lastError] action:NULL object:nil enabled:NO]];
         [sub addItem:NSMenuItem.separatorItem];
         BOOL free=s.state!=QMBusy && s.state!=QMDisconnecting;
         [sub addItem:[self entry:@"Connect Now" action:@selector(connectOne:) object:s enabled:free && !self.paused && s.state!=QMConnected]];
@@ -741,46 +897,65 @@ static BOOL SameHost(NSString *a,NSString *b) {
     NSMenuItem *loginItem=[self entry:@"Launch at Login" action:@selector(toggleLogin:) object:nil enabled:YES];
     loginItem.state=login.status==SMAppServiceStatusEnabled ? NSControlStateValueOn : NSControlStateValueOff;
     [self.menu addItem:loginItem];
+    [self.menu addItem:[self entry:self.updateSession ? @"Checking for Updates…" : (self.updateStatus.length ? @"Update Check Result…" : @"Check for Updates…")
+        action:@selector(checkUpdates:) object:nil enabled:YES]];
+    NSMenuItem *autoUpdate = [self entry:@"Automatically Check for Updates"
+        action:@selector(toggleAutoUpdates:) object:nil enabled:YES];
+    autoUpdate.state = [NSUserDefaults.standardUserDefaults boolForKey:QMAutoUpdateKey] ? NSControlStateValueOn : NSControlStateValueOff;
+    [self.menu addItem:autoUpdate];
+    if (self.availableUpdate) {
+        [self.menu addItem:[self entry:[NSString stringWithFormat:@"Update %@ Available…", self.availableUpdate.version]
+            action:@selector(showAvailableUpdate:) object:nil enabled:YES]];
+    }
     [self.menu addItem:[self entry:@"About QuietMount" action:@selector(about:) object:nil enabled:YES]];
     NSMenuItem *quit=[self entry:@"Quit QuietMount" action:@selector(quit:) object:nil enabled:YES]; quit.keyEquivalent=@"q";
     [self.menu addItem:quit];
 }
 - (void)menuWillOpen:(NSMenu *)menu {
     if(menu!=self.menu) return;
-    [self reconcile:YES]; self.menuOpen=YES;
+    [self reconcile:YES];
+    [self rebuildMenu]; self.menuOpen=YES;
 }
 - (void)menuDidClose:(NSMenu *)menu {
     if(menu!=self.menu) return;
     self.menuOpen=NO;
-    dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; });
 }
 - (void)volumeChanged:(NSNotification *)note {
     (void)note;
     dispatch_async(dispatch_get_main_queue(), ^{[self reconcile:YES];});
 }
 - (void)reconcile:(BOOL)autoReconnect {
+    NSArray<NSDictionary *> *snapshot = MountedShares();
     for(QMShare *s in self.shares) {
         if(s.state==QMBusy || s.state==QMDisconnecting) continue;
-        NSString *path=MountedPath(s.url);
+        NSString *path=MountedPathInSnapshot(s.url, snapshot);
         if(path) {
-            if(s.state!=QMConnected) {s.generation++; s.failures=0; s.state=QMConnected; s.detail=@"Share is mounted";}
+            if(s.state!=QMConnected) {s.generation++; s.failures=0; s.lastError=nil; s.state=QMConnected; s.detail=@"Share is mounted";}
         } else if(s.state==QMConnected) {
             s.state=QMIdle; s.detail=@"Share was disconnected";
-            if(autoReconnect && s.automatic && !s.hold && !self.paused) [self start:s delay:s.delay];
+            if(autoReconnect && s.automatic && !s.hold && !self.paused) [self beginUnmountedCycle:s delay:s.delay];
         }
     }
     [self refresh];
 }
 - (void)start:(QMShare *)s delay:(NSInteger)delay {
     if(self.paused || s.state==QMBusy || s.state==QMDisconnecting) return;
-    s.generation++;
-    s.hold=NO; s.failures=0;
-    if(MountedPath(s.url)) {s.state=QMConnected; s.detail=@"Share is mounted"; [self refresh]; return;}
+    if(MountedPath(s.url)) {
+        s.generation++; s.hold=NO; s.failures=0; s.lastError=nil;
+        s.state=QMConnected; s.detail=@"Share is mounted"; [self refresh]; return;
+    }
+    [self beginUnmountedCycle:s delay:delay];
+}
+- (void)beginUnmountedCycle:(QMShare *)s delay:(NSInteger)delay {
+    if (self.paused || s.state==QMBusy || s.state==QMDisconnecting) return;
+    s.hold=NO; s.failures=0; s.lastError=nil;
     [self schedule:s delay:delay];
 }
 - (void)schedule:(QMShare *)s delay:(NSInteger)delay {
     NSInteger generation=++s.generation;
-    s.state=QMWaiting; s.detail=[NSString stringWithFormat:@"Next attempt in %ld seconds",(long)delay];
+    s.state=QMWaiting;
+    s.nextAttemptUptime=NSProcessInfo.processInfo.systemUptime+delay;
+    s.detail=@"Waiting to connect";
     [self refresh];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)delay*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
         if(![self.shares containsObject:s] || s.generation!=generation || self.paused || s.hold) return;
@@ -789,7 +964,7 @@ static BOOL SameHost(NSString *a,NSString *b) {
 }
 - (void)attempt:(QMShare *)s {
     if(self.paused || s.hold) return;
-    if(MountedPath(s.url)) {s.state=QMConnected; s.detail=@"Share is mounted"; s.failures=0; [self refresh]; return;}
+    if(MountedPath(s.url)) {s.state=QMConnected; s.detail=@"Share is mounted"; s.failures=0; s.lastError=nil; [self refresh]; return;}
     NSURL *url=s.url; NSInteger generation=++s.generation;
     s.state=QMBusy; s.detail=@"Checking SMB connectivity"; [self refresh];
     dispatch_async(self.worker, ^{
@@ -797,10 +972,12 @@ static BOOL SameHost(NSString *a,NSString *b) {
             // A queued attempt must not start if the user paused while another
             // mount was running. All model access stays on the main queue.
             __block BOOL permitted=NO;
+            __block NSUInteger epoch=0;
             dispatch_sync(dispatch_get_main_queue(), ^{
                 permitted=[self.shares containsObject:s] && s.generation==generation && !self.paused && !s.hold;
+                epoch=self.networkEpoch;
             });
-            BOOL reachable=permitted && (MountedPath(url)!=nil || SMBReachable(url.host));
+            BOOL reachable=permitted && (MountedPath(url)!=nil || [self probeHost:url.host epoch:epoch]);
             dispatch_sync(dispatch_get_main_queue(), ^{
                 permitted=permitted && [self.shares containsObject:s] && s.generation==generation && !self.paused && !s.hold;
             });
@@ -809,16 +986,17 @@ static BOOL SameHost(NSString *a,NSString *b) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if(![self.shares containsObject:s] || s.generation!=generation) return;
                 if(!permitted) {
-                    if(MountedPath(url)) {s.state=QMConnected;s.detail=@"Share is mounted";}
+                    if(MountedPath(url)) {s.state=QMConnected;s.detail=@"Share is mounted";s.lastError=nil;}
                     else {s.state=QMPaused;s.detail=@"Connection paused";}
                     [self refresh];return;
                 }
                 if(reachable && (status==0 || status==EEXIST)) {
-                    s.state=QMConnected; s.failures=0; s.detail=@"Share mounted or already connected";
+                    s.state=QMConnected; s.failures=0; s.lastError=nil; s.detail=@"Share mounted or already connected";
                 } else {
                     s.failures++;
-                    s.detail=reachable ? [NSString stringWithFormat:@"Mount error %d",status] : @"Server unavailable on SMB port 445";
-                    NSLog(@"QuietMount: attempt %ld/%ld; %@",(long)s.failures,(long)s.limit,s.detail);
+                    s.lastError=reachable ? [NSString stringWithFormat:@"Mount error %d",status] : @"Server unavailable on SMB port 445";
+                    s.detail=s.lastError;
+                    NSLog(@"QuietMount: attempt %ld/%ld; %@",(long)s.failures,(long)s.limit,s.lastError);
                     if(reachable && AuthError(status)) {
                         s.state=QMAuth; s.detail=@"Sign in using Finder, save in Keychain, then Connect Now";
                     } else if(s.failures>=s.limit) {
@@ -834,9 +1012,32 @@ static BOOL SameHost(NSString *a,NSString *b) {
         }
     });
 }
-- (void)connectOne:(NSMenuItem *)sender { [self start:sender.representedObject delay:0]; }
+// Only the serial mount worker reads or writes this one-entry cache.
+- (BOOL)probeHost:(NSString *)host epoch:(NSUInteger)epoch {
+    NSString *key=CanonicalHost(host).lowercaseString;
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    if (self.probeEpoch==epoch && [self.probeHost isEqualToString:key] &&
+        now-self.probeTime>=0 && now-self.probeTime<3.0) return self.probeResult;
+    BOOL reachable=SMBReachable(host);
+    self.probeHost=key; self.probeEpoch=epoch;
+    self.probeTime=NSProcessInfo.processInfo.systemUptime;
+    self.probeResult=reachable;
+    return reachable;
+}
+- (void)connectOne:(NSMenuItem *)sender {
+    self.networkEpoch++; [self start:sender.representedObject delay:0];
+}
 - (void)connectAll:(id)sender {
-    (void)sender; for(QMShare *s in self.shares) if(s.state!=QMConnected) [self start:s delay:0];
+    (void)sender; self.networkEpoch++;
+    NSArray<NSDictionary *> *snapshot=MountedShares();
+    for(QMShare *s in self.shares) {
+        if(s.state==QMConnected || s.state==QMBusy || s.state==QMDisconnecting || self.paused) continue;
+        if(MountedPathInSnapshot(s.url,snapshot)) {
+            s.generation++; s.hold=NO; s.failures=0; s.lastError=nil;
+            s.state=QMConnected; s.detail=@"Share is mounted";
+        } else [self beginUnmountedCycle:s delay:0];
+    }
+    [self refresh];
 }
 - (void)toggleAll:(id)sender {
     (void)sender; self.paused=!self.paused;
@@ -952,7 +1153,7 @@ static BOOL SameHost(NSString *a,NSString *b) {
         QMShare *s=existing ?: [QMShare new];
         s.generation++; s.name=title; s.host=Trim(host.stringValue); s.folder=Trim(folder.stringValue);
         s.delay=d;s.interval=r;s.limit=l;s.automatic=automatic.state==NSControlStateValueOn;
-        s.failures=0;s.hold=NO;s.state=QMIdle;s.detail=@"Not connected";
+        s.failures=0;s.hold=NO;s.state=QMIdle;s.detail=@"Not connected";s.lastError=nil;s.lastRecovery=0;
         if(!existing) [self.shares addObject:s];
         [self save];
         if(MountedPath(s.url)) {s.state=QMConnected;s.detail=@"Share is mounted";}
@@ -979,9 +1180,142 @@ static BOOL SameHost(NSString *a,NSString *b) {
     else if(service.status==SMAppServiceStatusRequiresApproval) [self alert:@"Login approval required" detail:@"Approve QuietMount in System Settings → General → Login Items & Extensions."];
     [self refresh];
 }
+// No network request is made at launch unless the user has opted in. Store
+// the last attempt (including failures), not a repeating polling interval.
+// The one-shot timer is tolerant of sleep and is recalculated after wake.
+- (void)scheduleUpdateCheck {
+    [self.updateTimer invalidate];
+    self.updateTimer=nil;
+    if (![NSUserDefaults.standardUserDefaults boolForKey:QMAutoUpdateKey] || self.updateSession) return;
+    id previous=[NSUserDefaults.standardUserDefaults objectForKey:QMLastUpdateCheckKey];
+    NSTimeInterval elapsed=[previous isKindOfClass:NSDate.class] ? -[previous timeIntervalSinceNow] : QMUpdateInterval;
+    if (elapsed<0 || elapsed>=QMUpdateInterval) {
+        [self checkForUpdatesManually:NO];
+        return;
+    }
+    self.updateTimer=[NSTimer timerWithTimeInterval:QMUpdateInterval-elapsed target:self
+        selector:@selector(updateTimerFired:) userInfo:nil repeats:NO];
+    self.updateTimer.tolerance=60;
+    [NSRunLoop.mainRunLoop addTimer:self.updateTimer forMode:NSRunLoopCommonModes];
+}
+- (void)updateTimerFired:(NSTimer *)timer {
+    if (timer!=self.updateTimer) return;
+    self.updateTimer=nil;
+    [self scheduleUpdateCheck];
+}
+- (void)toggleAutoUpdates:(id)sender {
+    (void)sender;
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    BOOL enabled=![defaults boolForKey:QMAutoUpdateKey];
+    [defaults setBool:enabled forKey:QMAutoUpdateKey];
+    if (!enabled && self.updateSession && !self.updateManual) {
+        NSURLSession *session=self.updateSession;
+        self.updateSession=nil;
+        [session invalidateAndCancel];
+    }
+    [self scheduleUpdateCheck];
+    [self refresh];
+}
+- (void)checkUpdates:(id)sender {
+    (void)sender;
+    if (self.updateStatus.length) {
+        NSString *message=self.updateStatus;
+        self.updateStatus=nil;
+        [self alert:@"Software Update" detail:message];
+        return;
+    }
+    [self checkForUpdatesManually:YES];
+}
+- (void)checkForUpdatesManually:(BOOL)manual {
+    if (self.updateSession) {
+        // A manual check can reuse the in-flight automatic request and get
+        // an explicit result. Only one request is ever active.
+        self.updateManual |= manual;
+        return;
+    }
+    if (!manual && ![NSUserDefaults.standardUserDefaults boolForKey:QMAutoUpdateKey]) return;
+    self.updateManual=manual;
+    self.updateStatus=nil;
+    [self.updateTimer invalidate];
+    self.updateTimer=nil;
+    [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:QMLastUpdateCheckKey];
+    NSURLSessionConfiguration *configuration=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    configuration.timeoutIntervalForRequest=10;
+    configuration.timeoutIntervalForResource=15;
+    configuration.waitsForConnectivity=NO;
+    configuration.HTTPCookieStorage=nil;
+    configuration.URLCredentialStorage=nil;
+    configuration.URLCache=nil;
+    configuration.requestCachePolicy=NSURLRequestReloadIgnoringLocalCacheData;
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:configuration];
+    self.updateSession=session;
+    NSURL *api=[NSURL URLWithString:@"https://api.github.com/repos/jerm8832/QuietMount/releases/latest"];
+    NSMutableURLRequest *request=[NSMutableURLRequest requestWithURL:api];
+    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"QuietMount" forHTTPHeaderField:@"User-Agent"];
+    NSString *current=AppVersion();
+    __weak QMController *weakSelf=self;
+    [[session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSHTTPURLResponse *http=[response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
+        BOOL validResponse=!error && http.statusCode==200 &&
+            [http.URL.scheme isEqualToString:@"https"] && [http.URL.host isEqualToString:@"api.github.com"] &&
+            [http.URL.path isEqualToString:api.path];
+        QMRelease *release=validResponse ? QMParseLatestRelease(data,current) : nil;
+        [session finishTasksAndInvalidate];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            QMController *controller=weakSelf;
+            if (!controller || controller.updateSession!=session) return;
+            BOOL wasManual=controller.updateManual;
+            controller.updateSession=nil;
+            controller.updateManual=NO;
+            [controller scheduleUpdateCheck];
+            if (!release) {
+                if (wasManual) [controller showUpdateMessage:@"Could not check for updates. Check your internet connection or try again later. No changes have been made."];
+                [controller refresh];
+                return;
+            }
+            controller.availableUpdate=release.newer ? release : nil;
+            [controller refresh];
+            if (release.newer) {
+                if (wasManual || [NSUserDefaults.standardUserDefaults boolForKey:QMAutoUpdateKey]) {
+                    NSString *announced=[NSUserDefaults.standardUserDefaults stringForKey:QMAnnouncedVersionKey];
+                    // No unexpected modal window over an open menu or editor.
+                    // The update remains visible in the menu and tooltip.
+                    if (!controller.menuOpen && !NSApp.modalWindow &&
+                        (wasManual || ![announced isEqualToString:release.version])) {
+                        [controller showAvailableUpdate:nil];
+                    }
+                }
+            } else if (wasManual) {
+                [controller showUpdateMessage:[NSString stringWithFormat:@"You are up to date.\n\nInstalled version: %@\nLatest published version: %@", current, release.version]];
+            }
+        });
+    }] resume];
+    [self refresh];
+}
+- (void)showUpdateMessage:(NSString *)message {
+    if (self.menuOpen || NSApp.modalWindow) self.updateStatus=message;
+    else [self alert:@"Software Update" detail:message];
+}
+- (void)showAvailableUpdate:(id)sender {
+    (void)sender;
+    QMRelease *release=self.availableUpdate;
+    if (!release) return;
+    [NSUserDefaults.standardUserDefaults setObject:release.version forKey:QMAnnouncedVersionKey];
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=[NSString stringWithFormat:@"QuietMount %@ is available",release.version];
+    NSString *notes=release.notes.length ? [@"\n\nWhat's new:\n" stringByAppendingString:release.notes] : @"";
+    NSString *assetNote=release.downloadURL ? @"" : @"\n\nAn Apple Silicon download was not listed. You can review the release on GitHub.";
+    alert.informativeText=[NSString stringWithFormat:@"You have version %@.%@%@\n\nQuietMount will not install an update automatically.", AppVersion(), notes, assetNote];
+    [alert addButtonWithTitle:release.downloadURL ? @"Download Update" : @"View Release"];
+    [alert addButtonWithTitle:@"Later"];
+    [NSApp activateIgnoringOtherApps:YES];
+    if ([alert runModal]==NSAlertFirstButtonReturn)
+        [NSWorkspace.sharedWorkspace openURL:release.downloadURL ?: release.releaseURL];
+}
 - (void)about:(id)sender {
     (void)sender;
-    [self alert:@"QuietMount 0.3" detail:@"Your network drives. Connected quietly.\n\nNative macOS menu bar utility • SMB only\nOn-demand network share browsing, quiet connection attempts, configurable retry limits, and no telemetry."];
+    [self alert:AppTitle() detail:@"Your network drives. Connected quietly.\n\nNative macOS menu bar utility • SMB only\nOn-demand network share browsing, quiet connection attempts, configurable retry limits, and no telemetry."];
 }
 - (void)quit:(id)sender {(void)sender; [NSApp terminate:nil];}
 @end

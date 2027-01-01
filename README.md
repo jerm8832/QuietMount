@@ -9,12 +9,21 @@
     <img src="https://img.shields.io/badge/Download-QuietMount-FF6947?style=for-the-badge&logo=apple&logoColor=white" alt="Download QuietMount for Apple Silicon">
   </a>
 </p>
-<p align="center">Version 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
+<p align="center">Latest public release: 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
 <p align="center"><a href="https://github.com/jerm8832/QuietMount/issues/new?title=Feature%20request%3A%20&amp;body=%23%23%20Feature%20request%0A%0A**What%20problem%20would%20this%20solve%3F**%0A%0A%0A**What%20would%20you%20like%20QuietMount%20to%20do%3F**%0A%0A%0A**Additional%20context%20(optional)**%0A%0A">Request a feature</a></p>
 
 QuietMount is a lightweight, native macOS menu bar utility for automatically connecting SMB network shares. It is designed for people who regularly use a NAS, file server, or shared folder and want their drives to reconnect without having to mount them manually after signing in.
 
 QuietMount uses native AppKit, local macOS utilities, and macOS-managed authentication. There is no browser engine, Homebrew dependency, external package, or telemetry.
+
+## What's new in 0.4
+
+QuietMount 0.4 source is ready for release and has been built and exercised on an Apple Silicon Mac. The download button continues to point to the published 0.3 application until the 0.4 binary is available.
+
+- **Check for Updates…** opens release notes and offers the official Apple Silicon ZIP if a newer stable GitHub release is published. Optional daily checks are off by default; updates are always installed manually.
+- Event-driven reconnects re-arm eligible automatically managed shares after wake or a usable network-path change, respecting per-share retry limits, pause/disconnect, and authentication requirements.
+- Native TCP reachability, short-lived per-server probe reuse, cached menu bar artwork, lazy menu construction, and refreshed status/error details reduce unnecessary work. Size-oriented compilation is enabled; performance must be measured on the Mac.
+- New offline version, release-parsing, and reconnect-policy tests run in Build.command.
 
 ## Download and install
 
@@ -31,13 +40,14 @@ The prebuilt application is not Apple-notarized. macOS may display a security wa
 
 ## Features
 
-- **Automatic SMB connections:** Configure multiple shares, each with a startup delay, retry interval, and maximum number of attempts.
+- **Automatic SMB connections:** Configure multiple shares, each with a startup delay, retry interval, and maximum number of attempts. In 0.4, wake and usable network-path changes can trigger a new capped retry cycle for eligible shares.
 - **Network share browser:** Discover Bonjour SMB servers, enter a server manually, list its available disk shares, and populate connection settings from a chosen folder.
 - **Mounted drives:** Identify already mounted SMB shares and add them directly from the menu.
 - **Quiet operation:** Background connection attempts use the macOS NetFS framework without presenting a password dialog. Network discovery and share listing occur only when requested.
 - **Keychain authentication:** Sign in through Finder and save credentials in macOS Keychain. QuietMount does not store passwords in its settings.
 - **Menu bar controls:** Connect, open in Finder, safely disconnect, pause, resume, and optionally launch at login.
 - **Native app:** Built using Objective-C and Apple frameworks, with no third-party runtime dependencies.
+- **Software update checker (0.4):** Manual checking and optional daily checks; opens the official GitHub download or release page only.
 
 ## Screenshot
 
@@ -98,9 +108,9 @@ If rebuilding from the same folder, first move the previous `QuietMount.app` out
 
 QuietMount stores the server, share name, display name, and connection preferences in local macOS settings. It does not store SMB passwords or the optional temporary browsing username in those settings. Credentials are handled by macOS and Keychain.
 
-QuietMount does not continuously scan the network. Bonjour discovery is limited to eight seconds, and on-demand share enumeration uses `smbutil view -N` with a 15-second limit. Mount monitoring uses local volume notifications rather than a repeating polling timer. Failed retries stop at the configured limit.
+QuietMount does not continuously scan the network. Bonjour discovery is limited to eight seconds, and on-demand share enumeration uses `smbutil view -N` with a 15-second limit. Mount monitoring uses local volume notifications rather than a repeating polling timer. Failed retries stop at the configured limit. Version 0.4 can start a fresh capped cycle after wake or a usable network-path change (at most one new stopped/idle recovery cycle per eligible share per minute). Explicitly paused, disconnected, manually managed, authentication-blocked, and active shares are not restarted by recovery. Network-path observation is event-driven, not a scan.
 
-Actual idle CPU and memory measurements vary by system and have not yet been independently benchmarked.
+Update checking is off by default for automatic checks; a manual check or enabled daily check sends an unauthenticated HTTPS request for public release metadata to GitHub. No share details or credentials are included. No download or installation occurs without an explicit user action. Actual idle CPU and memory measurements vary by system and have not yet been independently benchmarked.
 
 ## Known limitations
 
@@ -110,7 +120,7 @@ Actual idle CPU and memory measurements vary by system and have not yet been ind
 - Mounted status is based on the cached macOS mount table. Different hostnames or IP aliases for the same server may not match the existing mount.
 - The prebuilt application and source builds are locally signed, not Apple-notarized. macOS privacy and Keychain prompts are controlled by the operating system.
 
-The build includes offline parser tests. Native UI, authentication, discovery, and real SMB connections should be checked on the target Mac using [TESTING.txt](TESTING.txt).
+The build includes offline parser, version-comparison, and recovery-policy tests. A stale mount can remain listed until macOS recovers or ejects it; recovery never forcibly unmounts it. Native UI, authentication, discovery, and real SMB connections should be checked on the target Mac using [TESTING.txt](TESTING.txt).
 
 ## Project files
 
@@ -119,9 +129,11 @@ The build includes offline parser tests. Native UI, authentication, discovery, a
 | `QuietMount.m` | Native menu bar application and connection management |
 | `QMShareListing.m` / `.h` | SMB share-list parser and address validation |
 | `QuietMount.png` | Official app icon |
+| `QMUpdate.m` / `.h` | Offline GitHub release parsing and safe download selection |
+| `QMPolicy.c` / `.h` | Portable version comparison and reconnect eligibility |
 | `Info.plist` | macOS app bundle metadata |
 | `Build.command` | Local macOS build and test script |
-| `Tests/` | Offline share-list parsing tests |
+| `Tests/` | Offline share-list, update, version and recovery policy tests |
 
 ## Feedback and contributions
 
