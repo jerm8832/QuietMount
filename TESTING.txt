@@ -1,7 +1,7 @@
-QUIETMOUNT 0.3 — MAC TEST CHECKLIST
+QUIETMOUNT 0.4 — MAC TEST CHECKLIST
 
 Build
-[ ] Double-click Build.command: offline share listing tests pass, bundle
+[ ] Double-click Build.command: offline share listing, version, release parser and recovery tests pass, bundle
     compiles, architecture is arm64, and signature verification passes.
 [ ] Replace the previous app and confirm its existing shares are present.
 [ ] Verify the official icon and native menu bar icon.
@@ -31,9 +31,47 @@ Regression
 [ ] Check edit/remove, multiple shares, retry counts and configured delays,
     pause/resume, disconnect, Finder opening and launch at login.
 [ ] Leave the browser closed and confirm QuietMount's CPU and memory usage
-    is comparable to 0.2. Discovery and listing should be inactive until
+    is comparable to 0.3. Discovery and listing should be inactive until
     requested, and failed retries should stop at the configured cap.
 
-The parser fixtures in Tests/ShareListingTests.m are run automatically by
-Build.command on the Mac. They do not contact a server. This checklist is
-not a claim that the Mac tests have already run.
+Update checker
+[ ] With automatic checks off, launch and idle; no update request should
+    be made until Check for Updates… is selected.
+[ ] Select Check for Updates… and verify a responsive menu; current 0.4
+    development builds are newer than the published 0.3 release.
+[ ] Disconnect from the internet and run a manual check: an error should
+    appear without altering share settings; retry after reconnecting.
+[ ] Enable Automatically Check for Updates; only a due check is made.
+    Quit/relaunch and wake: no second automatic request within 24 hours.
+    Turn it off and confirm the timer is stopped. Manual checks still work.
+[ ] Once a newer stable release exists, confirm version/notes, the correct
+    ARM64 asset (or release page fallback), and Later leaves the app alone.
+    Never install an update automatically. The offline fixture covers newer,
+    older, malformed and prerelease tags and malicious/wrong asset URLs.
+
+Recovery and resource use
+[ ] Make a saved automatic share unavailable. Confirm configured attempts
+    stop at the cap, show Stopped and the last error, and do not restart
+    from repeatedly opening the menu or unrelated volume notifications.
+[ ] Restore the network after exhaustion and allow time for the debounce
+    and configured delay. Verify a fresh capped cycle and successful mount.
+[ ] Repeat after sleeping/waking. Verify recovery does not forcibly eject
+    a stale mount. Check an already mounted share stays mounted.
+[ ] Pause a share or all connections, explicitly disconnect, configure a
+    manual-only share, or simulate authentication required. Confirm wake
+    and network changes leave these shares alone; explicit resume/connect
+    still works. Rapid network changes should not cause repeated cycles
+    within one minute.
+[ ] Several folders on the same NAS: confirm all mount via Keychain and
+    retries remain independent. Activity Monitor should show no netcat
+    subprocess; smbutil may appear only during explicit share listing.
+[ ] Open the menu while a share is waiting. Confirm its countdown reflects
+    the current time and the most recent error remains available. Close
+    and reopen after reconnecting to verify status changes.
+[ ] Compare the same shares and settings on 0.3 and 0.4: app size (Finder
+    Get Info), idle CPU, memory, Energy Impact, startup, retry activity,
+    and memory after repeatedly browsing. Record actual differences.
+
+Tests in Tests/ run automatically in Build.command on the Mac, without
+contacting a server. The C policy tests also run on Linux. This checklist
+does not claim the native Mac tests have already run.
