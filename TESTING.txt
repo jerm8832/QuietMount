@@ -38,7 +38,8 @@ Update checker
 [ ] With automatic checks off, launch and idle; no update request should
     be made until Check for Updates… is selected.
 [ ] Select Check for Updates… and verify a responsive menu; current 0.4
-    development builds are newer than the published 0.3 release.
+    builds should report that they are up to date when 0.4 is the latest
+    published release.
 [ ] Disconnect from the internet and run a manual check: an error should
     appear without altering share settings; retry after reconnecting.
 [ ] Enable Automatically Check for Updates; only a due check is made.
