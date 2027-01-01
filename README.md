@@ -5,11 +5,11 @@
 <h1 align="center">QuietMount</h1>
 <p align="center"><em>Your network drives. Connected quietly.</em></p>
 <p align="center">
-  <a href="https://github.com/jerm8832/QuietMount/releases/download/v0.3/QuietMount-0.3-arm64.zip">
+  <a href="https://github.com/jerm8832/QuietMount/releases/download/v0.4/QuietMount-0.4-arm64.zip">
     <img src="https://img.shields.io/badge/Download-QuietMount-FF6947?style=for-the-badge&logo=apple&logoColor=white" alt="Download QuietMount for Apple Silicon">
   </a>
 </p>
-<p align="center">Latest public release: 0.3 · macOS 13+ · Apple Silicon · MIT License</p>
+<p align="center">Version 0.4 · macOS 13+ · Apple Silicon · MIT License</p>
 <p align="center"><a href="https://github.com/jerm8832/QuietMount/issues/new?title=Feature%20request%3A%20&amp;body=%23%23%20Feature%20request%0A%0A**What%20problem%20would%20this%20solve%3F**%0A%0A%0A**What%20would%20you%20like%20QuietMount%20to%20do%3F**%0A%0A%0A**Additional%20context%20(optional)**%0A%0A">Request a feature</a></p>
 
 QuietMount is a lightweight, native macOS menu bar utility for automatically connecting SMB network shares. It is designed for people who regularly use a NAS, file server, or shared folder and want their drives to reconnect without having to mount them manually after signing in.
@@ -18,7 +18,7 @@ QuietMount uses native AppKit, local macOS utilities, and macOS-managed authenti
 
 ## What's new in 0.4
 
-QuietMount 0.4 source is ready for release and has been built and exercised on an Apple Silicon Mac. The download button continues to point to the published 0.3 application until the 0.4 binary is available.
+QuietMount 0.4 is now available for Apple Silicon Macs.
 
 - **Check for Updates…** opens release notes and offers the official Apple Silicon ZIP if a newer stable GitHub release is published. Optional daily checks are off by default; updates are always installed manually.
 - Event-driven reconnects re-arm eligible automatically managed shares after wake or a usable network-path change, respecting per-share retry limits, pause/disconnect, and authentication requirements.
@@ -27,10 +27,10 @@ QuietMount 0.4 source is ready for release and has been built and exercised on a
 
 ## Download and install
 
-**No compiling required.** [Download QuietMount for Apple Silicon](https://github.com/jerm8832/QuietMount/releases/download/v0.3/QuietMount-0.3-arm64.zip). The [release page](https://github.com/jerm8832/QuietMount/releases/latest) includes release notes and source downloads.
+**No compiling required.** [Download QuietMount for Apple Silicon](https://github.com/jerm8832/QuietMount/releases/download/v0.4/QuietMount-0.4-arm64.zip). The [release page](https://github.com/jerm8832/QuietMount/releases/latest) includes release notes and source downloads.
 
 1. Click the download button above to download the ARM64 application ZIP.
-2. Extract the ZIP and move `QuietMount.app` into your Applications folder.
+2. Extract the ZIP, quit any running QuietMount instance, and move `QuietMount.app` into your Applications folder. Existing configured shares are retained when replacing an older version.
 3. Open QuietMount and allow Local Network access if prompted.
 4. Look for the QuietMount menu bar icon and choose **Add Network Share** to get started.
 
@@ -74,7 +74,7 @@ For detailed instructions, including troubleshooting and retry behavior, see the
 
 Building from source requires Apple's Command Line Tools. The build script produces a locally ad-hoc signed application.
 
-The default architecture is ARM64. An optional Intel build is available with `ARCH=x86_64 bash Build.command`; Intel runtime behavior has not been verified.
+The published binary and default source build are ARM64. An optional Intel source build is possible with `ARCH=x86_64 bash Build.command`, but Intel runtime behavior has not been verified and no Intel binary is included in the release.
 
 1. Download or clone the repository:
 
